@@ -9,14 +9,15 @@ type Bindings = {
 const app = new Hono<{ Bindings: Bindings }>()
 const HIRO_API = 'https://api.hiro.so'
 
-// Payment configuration
-const PAYMENT_CONTRACT = {
-  address: 'SPP5ZMH9NQDFD2K5CEQZ6P02AP8YPWMQ75TJW20M',
-  name: 'simple-oracle',
+// Payment configuration - sBTC only
+const PAYMENT_ADDRESS = 'SPKH9AWG0ENZ87J1X0PBD4HETP22G8W22AFNVF8K'
+const SBTC_CONTRACT = {
+  address: 'SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9',
+  name: 'token-sbtc',
 }
-const CARD_PRICE = 1 // 1 microSTX for testing
+const CARD_PRICE_SATS = 5000 // 5000 sats (~$5) for AI-generated identity card
 
-// Verify payment via Hiro API
+// Verify sBTC payment via Hiro API
 async function verifyPayment(txid: string): Promise<{ valid: boolean; sender?: string; error?: string }> {
   try {
     const normalizedTxid = txid.startsWith('0x') ? txid : `0x${txid}`
@@ -32,13 +33,12 @@ async function verifyPayment(txid: string): Promise<{ valid: boolean; sender?: s
       return { valid: false, error: `Transaction status: ${tx.tx_status}` }
     }
 
-    if (tx.tx_type !== 'contract_call') {
-      return { valid: false, error: 'Not a contract call' }
-    }
-
-    const expectedContract = `${PAYMENT_CONTRACT.address}.${PAYMENT_CONTRACT.name}`
-    if (tx.contract_call?.contract_id !== expectedContract) {
-      return { valid: false, error: 'Wrong contract' }
+    // Accept sBTC transfers
+    if (tx.tx_type === 'contract_call') {
+      const expectedContract = `${SBTC_CONTRACT.address}.${SBTC_CONTRACT.name}`
+      if (!tx.contract_call?.contract_id?.includes('sbtc')) {
+        return { valid: false, error: 'Not an sBTC transfer' }
+      }
     }
 
     return { valid: true, sender: tx.sender_address }
@@ -203,14 +203,15 @@ app.get('/', (c) => {
     },
     pricing: {
       '/card/:address': {
-        price: CARD_PRICE,
-        token: 'STX',
-        display: `${CARD_PRICE / 1000000} STX`,
+        price: CARD_PRICE_SATS,
+        token: 'sBTC',
+        display: `${CARD_PRICE_SATS} sats`,
         description: 'AI-generated wallet identity card'
       }
     },
     payment: {
-      contract: `${PAYMENT_CONTRACT.address}.${PAYMENT_CONTRACT.name}`,
+      tokenContract: `${SBTC_CONTRACT.address}.${SBTC_CONTRACT.name}`,
+      payTo: PAYMENT_ADDRESS,
       header: 'X-Payment',
       network: 'mainnet',
     },
@@ -299,16 +300,13 @@ app.get('/card/:address', async (c) => {
       error: 'Payment Required',
       code: 'PAYMENT_REQUIRED',
       resource: `/card/${address}`,
-      payment: {
-        contract: `${PAYMENT_CONTRACT.address}.${PAYMENT_CONTRACT.name}`,
-        function: 'call-with-stx',
-        price: CARD_PRICE,
-        token: 'STX',
-        recipient: PAYMENT_CONTRACT.address,
-        network: 'mainnet',
-      },
+      maxAmountRequired: CARD_PRICE_SATS.toString(),
+      payTo: PAYMENT_ADDRESS,
+      tokenType: 'sBTC',
+      tokenContract: SBTC_CONTRACT,
+      network: 'mainnet',
       instructions: [
-        '1. Call the contract function with STX payment',
+        '1. Transfer sBTC to the payment address',
         '2. Wait for transaction confirmation',
         '3. Retry request with X-Payment header containing txid',
       ],
