@@ -189,6 +189,47 @@ async function generateImage(apiKey: string, prompt: string): Promise<{ success:
   }
 }
 
+// x402 Discovery endpoint
+app.get('/.well-known/x402', (c) => {
+  return c.json({
+    x402Version: 1,
+    name: 'Wallet ID Card',
+    accepts: [{
+      scheme: 'exact',
+      network: 'stacks',
+      maxAmountRequired: CARD_PRICE_SATS.toString(),
+      resource: '/card/:address',
+      description: 'AI-generated wallet identity cards',
+      mimeType: 'image/png',
+      payTo: PAYMENT_ADDRESS,
+      maxTimeoutSeconds: 300,
+      asset: 'sBTC',
+      extra: {
+        tokenContract: `${SBTC_CONTRACT.address}.${SBTC_CONTRACT.name}`,
+        priceDisplay: `${CARD_PRICE_SATS} sats`
+      },
+      outputSchema: {
+        input: {
+          type: 'object',
+          properties: {
+            address: {
+              type: 'string',
+              description: 'Stacks wallet address (SP... or SM...)',
+              pattern: '^S[PM][A-Z0-9]{38,40}$'
+            }
+          },
+          required: ['address']
+        },
+        output: {
+          type: 'string',
+          format: 'binary',
+          description: 'PNG image of the generated wallet identity card'
+        }
+      }
+    }]
+  })
+})
+
 // Health check
 app.get('/', (c) => {
   return c.json({
@@ -196,10 +237,12 @@ app.get('/', (c) => {
     version: '2.0.0',
     description: 'Generate AI-powered visual identity cards for Stacks wallets',
     protocol: 'x402',
+    discovery: '/.well-known/x402',
     endpoints: {
       'GET /card/:address': 'Generate identity card image (x402 payment required)',
       'GET /data/:address': 'Get raw wallet data as JSON (free)',
-      'GET /prompt/:address': 'Preview the image generation prompt (free)'
+      'GET /prompt/:address': 'Preview the image generation prompt (free)',
+      'GET /.well-known/x402': 'x402 discovery endpoint'
     },
     pricing: {
       '/card/:address': {
